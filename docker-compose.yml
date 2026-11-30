@@ -1,0 +1,137 @@
+services:
+  # Perfil single: 1 Cassandra + 1 Redis
+  cassandra-single:
+    image: cassandra:4.1
+    container_name: vigiati-cassandra-single
+    profiles: ["single"]
+    environment:
+      - CASSANDRA_CLUSTER_NAME=vigiati
+      - CASSANDRA_DC=dc1
+      - CASSANDRA_RACK=rack1
+      - CASSANDRA_ENDPOINT_SNITCH=GossipingPropertyFileSnitch
+      - CASSANDRA_NUM_TOKENS=16
+      - MAX_HEAP_SIZE=512M
+      - HEAP_NEWSIZE=128M
+    ports:
+      - "9042:9042"
+    volumes:
+      - cassandra-single-data:/var/lib/cassandra
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'SELECT now() FROM system.local'"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    networks:
+      - vigiati-net
+
+  # Perfil cluster: 3 nós Cassandra + 1 Redis
+  cassandra-seed:
+    image: cassandra:4.1
+    container_name: vigiati-cassandra-seed
+    profiles: ["cluster"]
+    environment:
+      - CASSANDRA_CLUSTER_NAME=vigiati
+      - CASSANDRA_DC=dc1
+      - CASSANDRA_RACK=rack1
+      - CASSANDRA_ENDPOINT_SNITCH=GossipingPropertyFileSnitch
+      - CASSANDRA_NUM_TOKENS=16
+      - CASSANDRA_SEEDS=cassandra-seed
+      - CASSANDRA_AUTO_BOOTSTRAP=false
+      - MAX_HEAP_SIZE=512M
+      - HEAP_NEWSIZE=128M
+    ports:
+      - "9042:9042"
+    volumes:
+      - cassandra-seed-data:/var/lib/cassandra
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'SELECT now() FROM system.local'"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    networks:
+      - vigiati-net
+
+  cassandra-node2:
+    image: cassandra:4.1
+    container_name: vigiati-cassandra-node2
+    profiles: ["cluster"]
+    environment:
+      - CASSANDRA_CLUSTER_NAME=vigiati
+      - CASSANDRA_DC=dc1
+      - CASSANDRA_RACK=rack1
+      - CASSANDRA_ENDPOINT_SNITCH=GossipingPropertyFileSnitch
+      - CASSANDRA_NUM_TOKENS=16
+      - CASSANDRA_SEEDS=cassandra-seed
+      - MAX_HEAP_SIZE=512M
+      - HEAP_NEWSIZE=128M
+    volumes:
+      - cassandra-node2-data:/var/lib/cassandra
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'SELECT now() FROM system.local'"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 40s
+    depends_on:
+      cassandra-seed:
+        condition: service_healthy
+    networks:
+      - vigiati-net
+
+  cassandra-node3:
+    image: cassandra:4.1
+    container_name: vigiati-cassandra-node3
+    profiles: ["cluster"]
+    environment:
+      - CASSANDRA_CLUSTER_NAME=vigiati
+      - CASSANDRA_DC=dc1
+      - CASSANDRA_RACK=rack1
+      - CASSANDRA_ENDPOINT_SNITCH=GossipingPropertyFileSnitch
+      - CASSANDRA_NUM_TOKENS=16
+      - CASSANDRA_SEEDS=cassandra-seed
+      - MAX_HEAP_SIZE=512M
+      - HEAP_NEWSIZE=128M
+    volumes:
+      - cassandra-node3-data:/var/lib/cassandra
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'SELECT now() FROM system.local'"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    depends_on:
+      cassandra-node2:
+        condition: service_healthy
+    networks:
+      - vigiati-net
+
+  # Redis (comum aos dois perfis)
+  redis:
+    image: redis:7-alpine
+    container_name: vigiati-redis
+    profiles: ["single", "cluster"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    networks:
+      - vigiati-net
+
+volumes:
+  cassandra-single-data:
+  cassandra-seed-data:
+  cassandra-node2-data:
+  cassandra-node3-data:
+  redis-data:
+
+networks:
+  vigiati-net:
+    driver: bridge
