@@ -34,7 +34,7 @@ Ordem de escrita em toda operação que altera dados: (1) inserir evento, (2) gr
 RN11
 Em divergência, o último evento de estado (ABERTURA ou MUDANCA_ESTADO) do histórico prevalece; reconciliar corrige a linha do chamado.
 RN12
-Cache-aside só em detalhar: chave chamado:{equipe_id}:{chamado_id}, Hash com titulo, estado, tecnico, criado_em, TTL 60 s. Após escrita confirmada, a chave é removida (DEL). Falha ou ausência do Redis nunca impede a operação: a aplicação lê do Cassandra. O Redis jamais guarda a única cópia de um dado.
+Cache-aside só em detalhar: chave chamado:{equipe_id}:{chamado_id}, Hash com titulo, descricao, solicitante, tecnico, estado, criado_em, TTL 60 s. Após escrita confirmada, a chave é removida (DEL). Falha ou ausência do Redis nunca impede a operação: a aplicação lê do Cassandra. O Redis jamais guarda a única cópia de um dado. **Garantia**: resultado de detalhar em MISS e HIT é idêntico em todos os campos.
 RN13
 Listagem: apenas por equipe, ordenada por criado_em decrescente (ordenação na aplicação), filtro opcional por estado em memória, paginação em memória (padrão 20, máximo 100). Acima de 5.000 chamados por equipe, avisar que seria necessário particionar também por período.
 RN14
@@ -129,7 +129,7 @@ CREATE TABLE IF NOT EXISTS eventos_por_chamado (
   PRIMARY KEY ((chamado_id), evento_id)
 ) WITH CLUSTERING ORDER BY (evento_id DESC);
 Redis (Hash com TTL 60 s):
-HSET chamado:{equipe_id}:{chamado_id} titulo 'Falha de rede' estado EM_ATENDIMENTO tecnico Tec01 criado_em 2026-10-01T12:00:00Z
+HSET chamado:{equipe_id}:{chamado_id} titulo 'Falha de rede' descricao 'Falha no switch core' solicitante 'João Silva' estado EM_ATENDIMENTO tecnico Tec01 criado_em 2026-10-01T12:00:00Z
 EXPIRE chamado:{equipe_id}:{chamado_id} 60
 O keyspace do perfil cluster usa RF=3 e o perfil single usa RF=1, definidos por variável de ambiente.
 6. Arquitetura

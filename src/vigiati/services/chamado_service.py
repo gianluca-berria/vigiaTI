@@ -1,6 +1,7 @@
 """Service de chamados - orquestra RN10 (ordem de escrita) e RN12 (cache-aside)."""
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID
 
 from vigiati.domain.enums import EstadoChamado
@@ -263,14 +264,14 @@ class ChamadoService:
         # Tenta cache
         cached = self._cache.get_chamado(cache_key)
         if cached is not None:
-            # Reconstrói objeto Chamado do cache
+            # Reconstrói objeto Chamado do cache (inclui descricao e solicitante - Tarefa 2)
             chamado = Chamado(
                 equipe_id=equipe_id,
                 chamado_id=chamado_id,
-                criado_em=__import__("datetime").datetime.fromisoformat(cached.criado_em.replace("Z", "+00:00")),
+                criado_em=datetime.fromisoformat(cached.criado_em.replace("Z", "+00:00")),
                 titulo=cached.titulo,
-                descricao="",  # Não armazenado no cache
-                solicitante="",
+                descricao=cached.descricao,
+                solicitante=cached.solicitante,
                 tecnico=cached.tecnico,
                 estado=EstadoChamado(cached.estado),
             )

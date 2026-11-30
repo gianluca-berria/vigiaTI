@@ -41,10 +41,11 @@ PRIMARY KEY ((chamado_id), evento_id) WITH CLUSTERING ORDER BY (evento_id DESC)
 
 ### Redis Cache
 ```
-HASH chamado:{equipe_id}:{chamado_id} → {titulo, estado, tecnico, criado_em}
+HASH chamado:{equipe_id}:{chamado_id} → {titulo, descricao, solicitante, tecnico, estado, criado_em}
 TTL: 60s (RN12)
 ```
 - Apenas para `detalhar` (cache-aside)
+- Armazena **todos** os campos do chamado para que HIT retorne dados idênticos a MISS
 - Invalidação (DEL) após escrita confirmada (RN10 passo 3)
 - Falha nunca quebra operação (RNF03)
 
@@ -64,9 +65,10 @@ Em divergência, **último evento de estado** (ABERTURA ou MUDANCA_ESTADO) preva
 
 ### RN12 - Cache-Aside
 - Só em `detalhar`
-- HIT: retorna do Redis, indica origem
-- MISS: lê Cassandra, popula Redis (best effort), indica origem
+- HIT: retorna do Redis **com todos os campos** (titulo, descricao, solicitante, tecnico, estado, criado_em), indica origem
+- MISS: lê Cassandra, popula Redis com todos os campos (best effort), indica origem
 - Redis **nunca** guarda a única cópia
+- **Garantia**: Resultado de `detalhar` em MISS e HIT é idêntico em todos os campos
 
 ### RN15 - Concorrência
 - Read-before-write: lê estado atual antes de validar transição

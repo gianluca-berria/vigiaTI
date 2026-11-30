@@ -20,8 +20,10 @@ logger = get_logger(__name__)
 class CacheData:
     """Dados do cache (Hash)."""
     titulo: str
-    estado: str
+    descricao: str
+    solicitante: str
     tecnico: str
+    estado: str
     criado_em: str  # ISO format UTC
 
 
@@ -98,8 +100,10 @@ class CacheRepository:
             get_metrics().increment_cache_hit()
             return CacheData(
                 titulo=str(data.get("titulo", "")),
-                estado=str(data.get("estado", "")),
+                descricao=str(data.get("descricao", "")),
+                solicitante=str(data.get("solicitante", "")),
                 tecnico=str(data.get("tecnico", "")),
+                estado=str(data.get("estado", "")),
                 criado_em=str(data.get("criado_em", "")),
             )
         except (RedisError, RedisTimeoutError) as e:
@@ -121,8 +125,10 @@ class CacheRepository:
         try:
             client.hset(cache_key, mapping={
                 "titulo": chamado.titulo,
-                "estado": chamado.estado.value,
+                "descricao": chamado.descricao,
+                "solicitante": chamado.solicitante,
                 "tecnico": chamado.tecnico,
+                "estado": chamado.estado.value,
                 "criado_em": chamado.criado_em.isoformat(),
             })
             client.expire(cache_key, ttl)

@@ -151,8 +151,10 @@ class FakeCacheRepo:
         return self
     
     class _CachedChamado:
-        def __init__(self, titulo: str, estado: str, tecnico: str, criado_em: str):
+        def __init__(self, titulo: str, descricao: str, solicitante: str, estado: str, tecnico: str, criado_em: str):
             self.titulo = titulo
+            self.descricao = descricao
+            self.solicitante = solicitante
             self.estado = estado
             self.tecnico = tecnico
             self.criado_em = criado_em
@@ -167,6 +169,8 @@ class FakeCacheRepo:
             return False
         self.data[key] = self._CachedChamado(
             titulo=chamado.titulo,
+            descricao=chamado.descricao,
+            solicitante=chamado.solicitante,
             estado=chamado.estado.value,
             tecnico=chamado.tecnico,
             criado_em=chamado.criado_em.isoformat(),
@@ -518,6 +522,35 @@ class TestChamadoServiceDetalhar:
         
         assert origem == "HIT"
         assert chamado.chamado_id == chamado_id
+    
+    def test_detalhar_hit_retorna_todos_campos_incluindo_descricao_solicitante(self, fake_cassandra, fake_cache, dados_abertura_validos):
+        """Testa que HIT retorna descricao e solicitante iguais ao MISS (Tarefa 2).
+        O cache deve armazenar todos os campos do chamado, não apenas titulo/estado/tecnico.
+        """
+        service, chamado_id = self.setup_chamado(fake_cassandra, fake_cache, dados_abertura_validos)
+        
+        # MISS - busca no Cassandra
+        chamado_miss, origem_miss = service.detalhar(dados_abertura_validos.equipe_id, chamado_id)
+        
+        assert origem_miss == "MISS"
+        assert chamado_miss.descricao == dados_abertura_validos.descricao
+        assert chamado_miss.solicitante == dados_abertura_validos.solicitante
+        assert chamado_miss.titulo == dados_abertura_validos.titulo
+        assert chamado_miss.tecnico == dados_abertura_validos.tecnico
+        assert chamado_miss.estado == EstadoChamado.ABERTO
+        
+        # HIT - busca no cache
+        chamado_hit, origem_hit = service.detalhar(dados_abertura_validos.equipe_id, chamado_id)
+        
+        assert origem_hit == "HIT"
+        # TODOS os campos devem ser idênticos entre MISS e HIT
+        assert chamado_hit.chamado_id == chamado_miss.chamado_id
+        assert chamado_hit.titulo == chamado_miss.titulo
+        assert chamado_hit.descricao == chamado_miss.descricao, "HIT deve retornar descricao (bug: vazio)"
+        assert chamado_hit.solicitante == chamado_miss.solicitante, "HIT deve retornar solicitante (bug: vazio)"
+        assert chamado_hit.tecnico == chamado_miss.tecnico
+        assert chamado_hit.estado == chamado_miss.estado
+        assert chamado_hit.criado_em == chamado_miss.criado_em
     
     def test_detalhar_chamado_nao_encontrado(self, fake_cassandra, fake_cache, dados_abertura_validos):
         service = ChamadoService(cassandra_repo=fake_cassandra, cache_repo=fake_cache)
