@@ -18,6 +18,7 @@ from vigiati.domain.errors import (
 )
 from vigiati.domain.models import Chamado, Equipe, Evento
 from vigiati.domain.rules import (
+    _decodificar_dados_abertura,
     preparar_dados_abertura,
     preparar_dados_atualizacao,
     preparar_dados_nota,
@@ -119,6 +120,21 @@ def _print_table(chamados: list[Chamado], titulo: str = "Chamados") -> None:
     console.print(table)
 
 
+def _decodificar_descricao_evento(evento: Evento) -> str:
+    """Decodifica a descrição do evento para exibição.
+    Para ABERTURA com JSON v1, mostra 'Chamado aberto: <titulo>'.
+    Para eventos legados ou outros tipos, retorna a descrição original truncada.
+    """
+    if evento.tipo == TipoEvento.ABERTURA:
+        decoded = _decodificar_dados_abertura(evento.descricao)
+        if decoded and isinstance(decoded, dict):
+            titulo = decoded.get("titulo", "")
+            if titulo:
+                return f"Chamado aberto: {titulo}"
+    # Fallback: descrição original truncada
+    return evento.descricao[:60] + ("..." if len(evento.descricao) > 60 else "")
+
+
 def _print_eventos(eventos: list[Evento]) -> None:
     table = Table(title="Histórico", box=box.ROUNDED)
     table.add_column("Instante", style="dim", no_wrap=True)
@@ -139,7 +155,7 @@ def _print_eventos(eventos: list[Evento]) -> None:
             instante_str,
             f"[{tipo_style}]{e.tipo.value}[/{tipo_style}]",
             e.autor,
-            e.descricao[:60] + ("..." if len(e.descricao) > 60 else ""),
+            _decodificar_descricao_evento(e),
             e.estado_anterior.value if e.estado_anterior else "-",
             e.estado_novo.value if e.estado_novo else "-",
         )
@@ -347,6 +363,20 @@ def cmd_atualizar(
 
 # --- RF04: Histórico ---
 
+def _descricao_para_json(evento: Evento) -> str:
+    """Retorna descrição decodificada para saída JSON.
+    Para ABERTURA com JSON v1, retorna 'Chamado aberto: <titulo>'.
+    Para eventos legados ou outros tipos, retorna a descrição original.
+    """
+    if evento.tipo == TipoEvento.ABERTURA:
+        decoded = _decodificar_dados_abertura(evento.descricao)
+        if decoded and isinstance(decoded, dict):
+            titulo = decoded.get("titulo", "")
+            if titulo:
+                return f"Chamado aberto: {titulo}"
+    return evento.descricao
+
+
 @app.command("historico")
 def cmd_historico(
     ctx: typer.Context,
@@ -371,7 +401,7 @@ def cmd_historico(
                         "instante": e.instante.isoformat(),
                         "tipo": e.tipo.value,
                         "autor": e.autor,
-                        "descricao": e.descricao,
+                        "descricao": _descricao_para_json(e),
                         "estado_anterior": e.estado_anterior.value if e.estado_anterior else None,
                         "estado_novo": e.estado_novo.value if e.estado_novo else None,
                     } for e in eventos
