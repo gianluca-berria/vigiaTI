@@ -193,6 +193,34 @@ class TestRF04Historico:
         assert result.exit_code == 0
         assert "ABERTURA" in result.output
 
+    def test_historico_decodifica_json_abertura(self, runner):
+        """Histórico decodifica JSON v1 do evento ABERTURA mostrando 'Chamado aberto: <titulo>' (Tarefa 1)."""
+        result = runner.invoke(app, [
+            "--json", "abrir", "--equipe", EQUIPE_ID,
+            "--titulo", "Falha de rede no switch core",
+            "--descricao", "Switch core parou de responder ping",
+            "--solicitante", "João Silva", "--tecnico", TECNICO])
+        import json
+        chamado_id = json.loads(result.output)["chamado_id"]
+
+        # Testa saída JSON
+        result = runner.invoke(app, ["--json", "historico", "--chamado", chamado_id])
+        assert result.exit_code == 0
+        data = json.loads(result.output)
+        evento = data["eventos"][0]
+        assert evento["descricao"] == "Chamado aberto: Falha de rede no switch core"
+        assert "v" not in evento["descricao"]  # Não deve conter JSON cru
+
+        # Testa saída tabela
+        result = runner.invoke(app, ["historico", "--chamado", chamado_id])
+        assert result.exit_code == 0
+        output = result.output.replace("\n", " ")
+        assert "Chamado" in output
+        assert "aberto:" in output
+        assert "Falha" in output
+        assert "rede" in output
+        assert '{"v": 1' not in output  # Não deve conter JSON cru
+
 
 class TestRF05Detalhar:
     """Testes RF05 - Detalhar (cache-aside)."""
