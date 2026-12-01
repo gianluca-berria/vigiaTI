@@ -745,13 +745,13 @@ def cmd_bench(
                 # Suporta ambos formatos (novo aninhado e antigo plano)
                 def get_metric(op: str, metric: str) -> float:
                     if op in resultados and isinstance(resultados[op], dict):
-                        return resultados[op].get(f"{metric}_ms", 0)
-                    return resultados.get(f"{op}_{metric}_ms", 0)
+                        return float(resultados[op].get(f"{metric}_ms", 0))
+                    return float(resultados.get(f"{op}_{metric}_ms", 0))
 
                 def get_samples(op: str) -> int:
                     if op in resultados and isinstance(resultados[op], dict):
-                        return resultados[op].get("amostras", 0)
-                    return resultados.get("amostras", {}).get(op, 0)
+                        return int(resultados[op].get("amostras", 0))
+                    return int(resultados.get("amostras", {}).get(op, 0))
 
                 table = Table(title="Benchmark (p50 / p95 / p99)", box=box.ROUNDED)
                 table.add_column("Operação", style="bold")

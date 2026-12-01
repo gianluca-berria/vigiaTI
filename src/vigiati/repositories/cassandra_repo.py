@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC
 from uuid import UUID
 
-from cassandra.cluster import EXEC_PROFILE_DEFAULT, Cluster, ExecutionProfile, Session
+from cassandra.cluster import EXEC_PROFILE_DEFAULT, Cluster, ExecutionProfile, ResultSet, Session
 from cassandra.policies import DCAwareRoundRobinPolicy, TokenAwarePolicy
 from cassandra.query import ConsistencyLevel, SimpleStatement
 
@@ -237,19 +237,23 @@ class CassandraRepository:
     def _cl_write(self) -> ConsistencyLevel:
         return getattr(ConsistencyLevel, self._consistency_write)
 
-    def _execute_read(self, stmt: SimpleStatement, params: tuple) -> any:
+    def _execute_read(self, stmt: SimpleStatement, params: tuple) -> ResultSet:
         """Executa statement com consistency level de leitura."""
-        p = self._prepared
-        assert p is not None
+        if self._prepared is None:
+            raise RuntimeError("Statements preparados não inicializados. Chame connect() primeiro.")
+        if self._session is None:
+            raise RuntimeError("Sessão Cassandra não conectada. Chame connect() primeiro.")
         bound = stmt.bind(params)
         bound.consistency_level = self._cl_read()
         with self.session() as session:
             return session.execute(bound)
 
-    def _execute_write(self, stmt: SimpleStatement, params: tuple) -> any:
+    def _execute_write(self, stmt: SimpleStatement, params: tuple) -> ResultSet:
         """Executa statement com consistency level de escrita."""
-        p = self._prepared
-        assert p is not None
+        if self._prepared is None:
+            raise RuntimeError("Statements preparados não inicializados. Chame connect() primeiro.")
+        if self._session is None:
+            raise RuntimeError("Sessão Cassandra não conectada. Chame connect() primeiro.")
         bound = stmt.bind(params)
         bound.consistency_level = self._cl_write()
         with self.session() as session:
@@ -259,9 +263,9 @@ class CassandraRepository:
 
     def inserir_chamado(self, chamado: Chamado) -> None:
         """Insere linha do chamado (RN10 passo 2)."""
-        p = self._prepared
-        assert p is not None
-        self._execute_write(p.insert_chamado, (
+        if self._prepared is None:
+            raise RuntimeError("Statements preparados não inicializados. Chame connect() primeiro.")
+        self._execute_write(self._prepared.insert_chamado, (
             chamado.equipe_id, chamado.chamado_id, chamado.criado_em,
             chamado.titulo, chamado.descricao, chamado.solicitante,
             chamado.tecnico, chamado.estado.value
@@ -273,24 +277,24 @@ class CassandraRepository:
     ) -> bool:
         """Atualiza estado do chamado (RN10 passo 2, RN15).
         Retorna True se atualizou, False se LWT falhou (estado diferente do esperado)."""
-        p = self._prepared
-        assert p is not None
+        if self._prepared is None:
+            raise RuntimeError("Statements preparados não inicializados. Chame connect() primeiro.")
         if usar_lwt and estado_esperado is not None:
-            result = self._execute_write(p.update_chamado_estado_lwt, (
+            result = self._execute_write(self._prepared.update_chamado_estado_lwt, (
                 novo_estado.value, equipe_id, chamado_id, estado_esperado.value
             ))
             return bool(result.one().applied)
         else:
-            self._execute_write(p.update_chamado_estado, (
+            self._execute_write(self._prepared.update_chamado_estado, (
                 novo_estado.value, equipe_id, chamado_id
             ))
             return True
 
     def buscar_chamado(self, equipe_id: UUID, chamado_id: UUID) -> Chamado | None:
         """Busca chamado por ID."""
-        p = self._prepared
-        assert p is not None
-        row = self._execute_read(p.select_chamado, (equipe_id, chamado_id)).one()
+        if self._prepared is None:
+            raise RuntimeError("Statements preparados não inicializados. Chame connect() primeiro.")
+        row = self._execute_read(self._prepared.select_chamado, (equipe_id, chamado_id)).one()
         if row:
             return Chamado(
                 equipe_id=row.equipe_id,
@@ -306,10 +310,10 @@ class CassandraRepository:
 
     def listar_chamados_equipe(self, equipe_id: UUID) -> list[Chamado]:
         """Lista todos os chamados de uma equipe (ordenação na aplicação - RN13)."""
-        p = self._prepared
-        assert p is not None
+        if self._prepared is None:
+            raise RuntimeError("Statements preparados não inicializados. Chame connect() primeiro.")
         chamados = []
-        for row in self._execute_read(p.select_chamados_equipe, (equipe_id,)):
+        for row in self._execute_read(self._prepared.select_chamados_equipe, (equipe_id,)):
             chamados.append(Chamado(
                 equipe_id=row.equipe_id,
                 chamado_id=row.chamado_id,
@@ -326,23 +330,23 @@ class CassandraRepository:
 
     def deletar_chamado(self, equipe_id: UUID, chamado_id: UUID) -> None:
         """Deleta chamado (usado no reset)."""
-        p = self._prepared
-        assert p is not None
-        self._execute_write(p.delete_chamado, (equipe_id, chamado_id))
+        if self._prepared is None:
+            raise RuntimeError("Statements preparados não inicializados. Chame connect() primeiro.")
+        self._execute_write(self._prepared.delete_chamado, (equipe_id, chamado_id))
 
     def truncate_chamados(self) -> None:
         """Limpa tabela de chamados (reset)."""
-        p = self._prepared
-        assert p is not None
-        self._execute_write(p.truncate_chamados, ())
+        if self._prepared is None:
+            raise RuntimeError("Statements preparados não inicializados. Chame connect() primeiro.")
+        self._execute_write(self._prepared.truncate_chamados, ())
 
     # --- Operações de Evento ---
 
     def inserir_evento(self, evento: Evento) -> None:
         """Insere evento no histórico (RN10 passo 1, RN08 append-only)."""
-        p = self._prepared
-        assert p is not None
-        self._execute_write(p.insert_evento, (
+        if self._prepared is None:
+            raise RuntimeError("Statements preparados não inicializados. Chame connect() primeiro.")
+        self._execute_write(self._prepared.insert_evento, (
             evento.chamado_id, evento.evento_id, evento.tipo.value,
             evento.descricao, evento.autor,
             evento.estado_anterior.value if evento.estado_anterior else None,
@@ -351,10 +355,10 @@ class CassandraRepository:
 
     def buscar_eventos(self, chamado_id: UUID, limite: int = 100) -> list[Evento]:
         """Busca eventos do chamado (mais recentes primeiro - RN14)."""
-        p = self._prepared
-        assert p is not None
+        if self._prepared is None:
+            raise RuntimeError("Statements preparados não inicializados. Chame connect() primeiro.")
         eventos = []
-        for row in self._execute_read(p.select_eventos, (chamado_id, limite)):
+        for row in self._execute_read(self._prepared.select_eventos, (chamado_id, limite)):
             eventos.append(Evento(
                 chamado_id=row.chamado_id,
                 evento_id=row.evento_id,
@@ -368,10 +372,10 @@ class CassandraRepository:
 
     def buscar_ultimo_evento_estado(self, chamado_id: UUID) -> Evento | None:
         """Busca o último evento de estado (ABERTURA ou MUDANCA_ESTADO) para reconciliação (RN11)."""
-        p = self._prepared
-        assert p is not None
+        if self._prepared is None:
+            raise RuntimeError("Statements preparados não inicializados. Chame connect() primeiro.")
         # Busca mais eventos para encontrar o último de estado
-        for row in self._execute_read(p.select_eventos, (chamado_id, 20)):
+        for row in self._execute_read(self._prepared.select_eventos, (chamado_id, 20)):
             if row.tipo in (TipoEvento.ABERTURA.value, TipoEvento.MUDANCA_ESTADO.value) and row.estado_novo:
                 return Evento(
                     chamado_id=row.chamado_id,
@@ -387,12 +391,12 @@ class CassandraRepository:
     def buscar_eventos_orfos(self, chamados_conhecidos: set[UUID], limite: int = 1000) -> list[Evento]:
         """Busca eventos de abertura cujo chamado_id não está no conjunto de chamados conhecidos.
         Requer o conjunto de chamados conhecidos (obtido via listar_chamados_equipe)."""
-        p = self._prepared
-        assert p is not None
+        if self._prepared is None:
+            raise RuntimeError("Statements preparados não inicializados. Chame connect() primeiro.")
         eventos_orfos = []
         # select_all_eventos não tem consistency level definido - usa default do driver
         with self.session() as session:
-            for row in session.execute(p.select_all_eventos):
+            for row in session.execute(self._prepared.select_all_eventos):
                 if row.tipo == TipoEvento.ABERTURA.value and row.chamado_id not in chamados_conhecidos:
                     eventos_orfos.append(Evento(
                         chamado_id=row.chamado_id,
@@ -409,9 +413,9 @@ class CassandraRepository:
 
     def truncate_eventos(self) -> None:
         """Limpa tabela de eventos (reset)."""
-        p = self._prepared
-        assert p is not None
-        self._execute_write(p.truncate_eventos, ())
+        if self._prepared is None:
+            raise RuntimeError("Statements preparados não inicializados. Chame connect() primeiro.")
+        self._execute_write(self._prepared.truncate_eventos, ())
 
 
 # Instância global (singleton) - mantida para compatibilidade, mas não usa overrides

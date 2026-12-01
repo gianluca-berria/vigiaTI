@@ -17,6 +17,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        populate_by_name=True,
     )
 
     # Perfil
@@ -59,7 +60,7 @@ class Settings(BaseSettings):
 
     def with_consistency_overrides(
         self, consistency_read: str | None = None, consistency_write: str | None = None
-    ) -> "Settings":
+    ) -> Settings:
         """Retorna nova instância com overrides de consistência (para uso em CLI)."""
         return Settings(
             profile=self.profile,

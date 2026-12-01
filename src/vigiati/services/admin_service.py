@@ -444,7 +444,10 @@ class AdminService:
                             tecnico=ev.autor,  # recuperável do evento
                         )
                     from vigiati.domain.models import Evento
-                    from vigiati.domain.rules import criar_chamado_desde_dados, gerar_evento_abertura
+                    from vigiati.domain.rules import (
+                        criar_chamado_desde_dados,
+                        gerar_evento_abertura,
+                    )
                     chamado_id = inc.chamado_id
                     # Recria o evento de abertura com o mesmo ID (constrói novo Evento)
                     evento_gerado = gerar_evento_abertura(dados, chamado_id)
@@ -506,7 +509,6 @@ class AdminService:
         Requer pelo menos 200 amostras por operação para significância estatística.
         """
         import time
-        import platform
 
         self._cassandra.connect()
         equipes = self.listar_equipes()
