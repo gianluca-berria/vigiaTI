@@ -121,63 +121,63 @@ As capturas ficam em `docs/prints/`.
 
 ### 6.1 Ambiente
 
-![Containers healthy](docs/prints/01.png)
+![Containers healthy](docs/prints/1.png)
 
 **Comando:** `docker compose --profile single ps`
 **O que mostra:** Cassandra e Redis de pé e saudáveis, como na configuração do `docker-compose.yml`.
 
 ### 6.2 Modelagem real no banco
 
-![Esquema no cqlsh](docs/prints/02.png)
+![Esquema no cqlsh](docs/prints/2.png)
 
 **Comando:** `cqlsh -e "DESCRIBE TABLE vigiati.chamados_por_equipe; DESCRIBE TABLE vigiati.eventos_por_chamado;"`
 **O que mostra:** as duas tabelas criadas com as chaves da seção 3 e o `CLUSTERING ORDER BY (evento_id DESC)`.
 
 ### 6.3 Volume de dados
 
-![Contagem de linhas](docs/prints/03.png)
+![Contagem de linhas](docs/prints/3.png)
 
 **Comando:** `SELECT count(*) FROM ...` nas duas tabelas
 **O que mostra:** 1.000 chamados e 9.934 eventos gerados pelo `seed` (dados fictícios).
 
 ### 6.4 Abrir e listar
 
-![Abrir e listar](docs/prints/04.png)
+![Abrir e listar](docs/prints/4.png)
 
 **Comandos:** `vigiati abrir ...` e `vigiati listar --equipe $EQ --limite 5`
 **O que mostra:** o chamado criado aparece no topo da lista da equipe, do mais recente para o mais antigo.
 
 ### 6.5 Cache: MISS e HIT
 
-![Detalhar duas vezes](docs/prints/05.png)
+![Detalhar duas vezes](docs/prints/5.png)
 
 **Comando:** `vigiati detalhar ...` executado duas vezes
 **O que mostra:** a primeira leitura vem do Cassandra (`MISS`) e preenche o cache; a segunda vem do Redis (`HIT`). Os campos são idênticos nas duas.
 
 ### 6.6 O cache por dentro
 
-![Redis HGETALL e TTL](docs/prints/06.png)
+![Redis HGETALL e TTL](docs/prints/6.png)
 
 **Comandos:** `redis-cli HGETALL chamado:$EQ:$CH` e `redis-cli TTL chamado:$EQ:$CH`
 **O que mostra:** o Hash gravado no Redis e o TTL contando a partir de 60 segundos.
 
 ### 6.7 Nota, mudança de estado e histórico
 
-![Histórico](docs/prints/07.png)
+![Histórico](docs/prints/7.png)
 
 **Comandos:** `vigiati nota ...`, `vigiati atualizar ...` (duas vezes) e `vigiati historico --chamado $CH`
 **O que mostra:** os eventos do mais recente para o mais antigo (`MUDANCA_ESTADO`, `NOTA`, `ABERTURA`), cada um com autor, horário e estados anterior e novo. O evento de abertura aparece como "Chamado aberto: ...".
 
 ### 6.8 Regras de negócio rejeitando operações
 
-![Regras rejeitadas](docs/prints/08.png)
+![Regras rejeitadas](docs/prints/8.png)
 
 **Comandos:** nota em chamado resolvido, volta de `RESOLVIDO` para `ABERTO` e técnico fora da equipe, cada um seguido de `echo "saida=$?"`
 **O que mostra:** mensagens claras em português e código de saída 2 (erro de regra de negócio).
 
 ### 6.9 Redis fora do ar
 
-![Redis parado](docs/prints/09.png)
+![Redis parado](docs/prints/9.png)
 
 **Comandos:** `docker compose stop redis` e `vigiati detalhar ...`
 **O que mostra:** o sistema continua respondendo, lendo do Cassandra. Perder o cache degrada o desempenho, não a disponibilidade.
