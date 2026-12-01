@@ -86,7 +86,7 @@ Para ver o cache de verdade: `docker compose exec redis redis-cli HGETALL chamad
 | Tema | Decisão no VigiaTI |
 |---|---|
 | Limites do relacional | O histórico por chamado evita juntar tabelas a cada consulta; o custo é que consultas não previstas exigem outra tabela. Um banco relacional bastaria para este volume. O Cassandra foi escolhido para praticar a modelagem e a distribuição. |
-| CAP | Com RF=3, o nível de consistência é escolhido por operação: `QUORUM` prioriza consistência e deixa de responder quando faltam réplicas; `ONE` prioriza disponibilidade. |
+| CAP | Com RF=3, o Cassandra permite escolher o nível de consistência por operação. O QUORUM exige resposta de pelo menos duas réplicas, enquanto ONE exige apenas uma. Assim, o nível de consistência escolhido influencia a disponibilidade do sistema diante de falhas nos nós. |
 | ACID vs BASE | Não há transação entre as duas tabelas nem entre Cassandra e Redis. O modelo é BASE: o cache pode ficar defasado por até 60 s e uma falha entre duas gravações pode deixar divergência, corrigida por `reconciliar`. |
 | Sharding | A partition key distribui os dados pelo hash (Murmur3): `equipe_id` para a lista e `chamado_id` para o histórico. |
 | Replicação | RF=3 em três nós, sem líder fixo. |
@@ -95,13 +95,12 @@ Para ver o cache de verdade: `docker compose exec redis redis-cli HGETALL chamad
 
 ### Por que Redis neste projeto?
 
-Para este volume, **só o Cassandra bastaria**: a leitura direta de um chamado já leva cerca de 1 ms no benchmark local, e o cache a reduz para cerca de 0,1 ms, uma diferença que ninguém percebe com 1.000 chamados.
-<!-- Conferir estes valores com o print 6.11 (vigiati bench) antes de publicar. -->
+Para este volume, **só o Cassandra bastaria**: no benchmark local, a operação de detalhamento apresentou p95 de 1,70 ms no cache MISS e 0,29 ms no HIT. Embora a diferença seja mensurável, seu impacto prático neste protótipo é limitado.
 
 O Redis entra por dois motivos:
 
 1. **O objetivo do projeto é combinar duas famílias NoSQL.** O Cassandra guarda o que precisa durar e ser replicado; o Redis guarda uma cópia temporária, com expiração nativa (TTL), no padrão cache-aside, que é o uso clássico de Chave-Valor.
-2. **O benefício aparece em escala.** Quando o mesmo chamado é consultado repetidamente (painéis e telas abertas por vários técnicos), cada leitura no Cassandra com `QUORUM` consulta várias réplicas pela rede, enquanto o Redis responde da memória de um só nó. O cache tira essa carga repetida do banco principal. Esse ganho **não foi medido** neste protótipo, que roda em uma máquina só.
+2. **O benefício potencial aparece em escala.** Quando o mesmo chamado é consultado repetidamente, o cache pode reduzir consultas ao banco principal, respondendo diretamente da memória. O ganho real em um cenário distribuído e de maior carga, porém, não foi medido neste protótipo.
 
 **O que o cache custa:** dado possivelmente defasado por até 60 s se a invalidação falhar, mais um componente que pode cair (por isso o fallback para o Cassandra), mais regras de escrita (evento, linha, invalidar cache) e nenhuma atomicidade com o Cassandra.
 
@@ -122,91 +121,92 @@ As capturas ficam em `docs/prints/`.
 
 ### 6.1 Ambiente
 
-![Containers healthy](docs/prints/01_ambiente.png)
+![Containers healthy](docs/prints/01.png)
 
 **Comando:** `docker compose --profile single ps`
 **O que mostra:** Cassandra e Redis de pé e saudáveis, como na configuração do `docker-compose.yml`.
 
 ### 6.2 Modelagem real no banco
 
-![Esquema no cqlsh](docs/prints/02_esquema.png)
+![Esquema no cqlsh](docs/prints/02.png)
 
 **Comando:** `cqlsh -e "DESCRIBE TABLE vigiati.chamados_por_equipe; DESCRIBE TABLE vigiati.eventos_por_chamado;"`
 **O que mostra:** as duas tabelas criadas com as chaves da seção 3 e o `CLUSTERING ORDER BY (evento_id DESC)`.
 
 ### 6.3 Volume de dados
 
-![Contagem de linhas](docs/prints/03_volume.png)
+![Contagem de linhas](docs/prints/03.png)
 
 **Comando:** `SELECT count(*) FROM ...` nas duas tabelas
 **O que mostra:** 1.000 chamados e 9.934 eventos gerados pelo `seed` (dados fictícios).
 
 ### 6.4 Abrir e listar
 
-![Abrir e listar](docs/prints/04_abrir_listar.png)
+![Abrir e listar](docs/prints/04.png)
 
 **Comandos:** `vigiati abrir ...` e `vigiati listar --equipe $EQ --limite 5`
 **O que mostra:** o chamado criado aparece no topo da lista da equipe, do mais recente para o mais antigo.
 
 ### 6.5 Cache: MISS e HIT
 
-![Detalhar duas vezes](docs/prints/05_cache_miss_hit.png)
+![Detalhar duas vezes](docs/prints/05.png)
 
 **Comando:** `vigiati detalhar ...` executado duas vezes
 **O que mostra:** a primeira leitura vem do Cassandra (`MISS`) e preenche o cache; a segunda vem do Redis (`HIT`). Os campos são idênticos nas duas.
 
 ### 6.6 O cache por dentro
 
-![Redis HGETALL e TTL](docs/prints/06_redis_por_dentro.png)
+![Redis HGETALL e TTL](docs/prints/06.png)
 
 **Comandos:** `redis-cli HGETALL chamado:$EQ:$CH` e `redis-cli TTL chamado:$EQ:$CH`
 **O que mostra:** o Hash gravado no Redis e o TTL contando a partir de 60 segundos.
 
 ### 6.7 Nota, mudança de estado e histórico
 
-![Histórico](docs/prints/07_historico.png)
+![Histórico](docs/prints/07.png)
 
 **Comandos:** `vigiati nota ...`, `vigiati atualizar ...` (duas vezes) e `vigiati historico --chamado $CH`
 **O que mostra:** os eventos do mais recente para o mais antigo (`MUDANCA_ESTADO`, `NOTA`, `ABERTURA`), cada um com autor, horário e estados anterior e novo. O evento de abertura aparece como "Chamado aberto: ...".
 
 ### 6.8 Regras de negócio rejeitando operações
 
-![Regras rejeitadas](docs/prints/08_regras_rejeitadas.png)
+![Regras rejeitadas](docs/prints/08.png)
 
 **Comandos:** nota em chamado resolvido, volta de `RESOLVIDO` para `ABERTO` e técnico fora da equipe, cada um seguido de `echo "saida=$?"`
 **O que mostra:** mensagens claras em português e código de saída 2 (erro de regra de negócio).
 
 ### 6.9 Redis fora do ar
 
-![Redis parado](docs/prints/09_redis_fora.png)
+![Redis parado](docs/prints/09.png)
 
 **Comandos:** `docker compose stop redis` e `vigiati detalhar ...`
 **O que mostra:** o sistema continua respondendo, lendo do Cassandra. Perder o cache degrada o desempenho, não a disponibilidade.
 
 ### 6.10 Falha entre as duas tabelas
 
-![Verificar e reconciliar](docs/prints/10_falha_parcial.png)
+![Verificar e reconciliar](docs/prints/10.png)
 
 **Comandos:** `vigiati --simular-falha apos-evento atualizar ...`, `vigiati verificar`, `vigiati reconciliar`, `vigiati verificar`
 **O que mostra:** o evento foi gravado e a linha do chamado não. O `verificar` aponta a divergência (linha `ABERTO`, histórico `EM_ATENDIMENTO`), o `reconciliar` corrige e o segundo `verificar` volta limpo. É a limitação declarada no Marco 1 (sem atomicidade entre tabelas) demonstrada na prática.
 
 ### 6.11 Desempenho (benchmark)
 
-![Benchmark](docs/prints/11_bench.png)
+![Benchmark](docs/prints/11.png)
 
 **Comando:** `vigiati bench`
 **O que mostra:** latências p50, p95 e p99 de listar, histórico e detalhar (MISS e HIT) com 200 amostras por operação, medidas em uma única máquina, com Cassandra e Redis locais. São números do protótipo, sem a pretensão de benchmark real.
 
 ### 6.12 Cluster de três nós
 
-![nodetool status](docs/prints/12_cluster.png)
+![nodetool status](docs/prints/12.png)
 
 **Comando:** `docker exec vigiati-cassandra-seed nodetool status`
 **O que mostra:** os três nós em estado `UN` (Up/Normal), com o keyspace em RF=3.
 
 ### 6.13 CAP na prática: QUORUM contra ONE
 
-![QUORUM e ONE com nós fora](docs/prints/13_cap.png)
+![QUORUM e ONE com nós fora](docs/prints/131.png)
+![QUORUM e ONE com nós fora](docs/prints/132.png)
 
 **Comandos:** `vigiati --consistencia-leitura QUORUM --consistencia-escrita QUORUM listar ...` com 3, 2 e 1 nó de pé, depois com `ONE`
 **O que mostra:** com RF=3, `QUORUM` exige 2 réplicas. Funciona com 3 e com 2 nós, falha com 1 (código de saída 3, mensagem em português), enquanto `ONE` continua respondendo. A consistência forte custa disponibilidade; a disponibilidade custa consistência.
@@ -214,7 +214,7 @@ As capturas ficam em `docs/prints/`.
 
 ### 6.14 Testes
 
-![Testes e cobertura](docs/prints/14_testes.png)
+![Testes e cobertura](docs/prints/14.png)
 
 **Comando:** `make test`
 **O que mostra:** testes unitários e de integração passando, com cobertura por módulo.
